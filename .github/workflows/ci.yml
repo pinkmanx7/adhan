@@ -116,7 +116,7 @@ jobs:
             # configured.
             unit=true
             build=true
-            if [ -f pyproject.toml ] && grep -qE '^\[tool\.(ruff|pytest)' pyproject.toml; then ruff=true; fi
+            if [ -f pyproject.toml ] && grep -qE '^\[tool\.ruff' pyproject.toml; then ruff=true; fi
             if [ -f ruff.toml ] || [ -f .ruff.toml ]; then ruff=true; fi
             for marker in 'pytest.mark.integration' 'pytest.mark.slow' 'pytest.mark.e2e'; do
               if grep -rqlE "@${marker}" --include='*.py' . 2>/dev/null; then
@@ -203,18 +203,25 @@ jobs:
       - name: Ruff
         if: needs.detect.outputs.ruff == 'true'
         shell: bash
+        env:
+          # Override per repository:  gh variable set RUFF_PATHS --body "src tests"
+          RUFF_PATHS: ${{ vars.RUFF_PATHS || '.' }}
         run: |
           set -euo pipefail
           python -m pip install --quiet --upgrade pip
           python -m pip install --quiet --retries 5 ruff
-          python -m ruff check .
+          # Notebooks are exploration, not shipped code. A repository that wants
+          # them linted says so explicitly with RUFF_PATHS.
+          python -m ruff check --extend-exclude '*.ipynb' $RUFF_PATHS
 
       - name: Format check
         if: needs.detect.outputs.ruff == 'true'
         continue-on-error: true
+        env:
+          RUFF_PATHS: ${{ vars.RUFF_PATHS || '.' }}
         run: |
           set -euo pipefail
-          python -m ruff format --check --diff .
+          python -m ruff format --check --diff --exclude '*.ipynb' $RUFF_PATHS
 
       - name: Node lint / typecheck
         if: needs.detect.outputs.lint == 'true'
