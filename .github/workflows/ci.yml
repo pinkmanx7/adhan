@@ -212,7 +212,8 @@ jobs:
           python -m pip install --quiet --retries 5 ruff
           # Notebooks are exploration, not shipped code. A repository that wants
           # them linted says so explicitly with RUFF_PATHS.
-          python -m ruff check --extend-exclude '*.ipynb' $RUFF_PATHS
+          read -ra paths <<< "$RUFF_PATHS"
+          python -m ruff check --extend-exclude '*.ipynb' "${paths[@]}"
 
       - name: Format check
         if: needs.detect.outputs.ruff == 'true'
@@ -221,7 +222,8 @@ jobs:
           RUFF_PATHS: ${{ vars.RUFF_PATHS || '.' }}
         run: |
           set -euo pipefail
-          python -m ruff format --check --diff --exclude '*.ipynb' $RUFF_PATHS
+          read -ra paths <<< "$RUFF_PATHS"
+          python -m ruff format --check --diff --exclude '*.ipynb' "${paths[@]}"
 
       - name: Node lint / typecheck
         if: needs.detect.outputs.lint == 'true'
@@ -375,6 +377,8 @@ jobs:
 
       - name: Install
         shell: bash
+        env:
+          EXTRAS: ${{ vars.PIP_EXTRAS }}
         run: |
           set -uo pipefail
           if [ -f requirements.txt ] || [ -f pyproject.toml ]; then
@@ -382,7 +386,13 @@ jobs:
             for req in requirements.txt requirements-dev.txt dev-requirements.txt; do
               if [ -f "$req" ]; then python -m pip install --quiet --retries 5 -r "$req" || exit 1; fi
             done
-            python -m pip install -e . || true
+            # Same extras as the unit job: a test that imports the serving stack
+            # fails here for a missing module, not for a broken feature.
+            if [ -n "${EXTRAS:-}" ]; then
+              python -m pip install -e ".[$EXTRAS]" || python -m pip install -e . || true
+            else
+              python -m pip install -e . || true
+            fi
             python -m pip install --quiet pytest pytest-cov
           fi
           if [ -f package.json ]; then
@@ -462,12 +472,18 @@ jobs:
 
       - name: Install
         shell: bash
+        env:
+          EXTRAS: ${{ vars.PIP_EXTRAS }}
         run: |
           set -uo pipefail
           if [ -f requirements.txt ] || [ -f pyproject.toml ]; then
             python -m pip install --quiet --upgrade pip --retries 5
             if [ -f requirements.txt ]; then python -m pip install --quiet --retries 5 -r requirements.txt || exit 1; fi
-            python -m pip install -e . || true
+            if [ -n "${EXTRAS:-}" ]; then
+              python -m pip install -e ".[$EXTRAS]" || python -m pip install -e . || true
+            else
+              python -m pip install -e . || true
+            fi
             python -m pip install --quiet pytest pytest-cov
           fi
           if [ -f package.json ]; then
@@ -548,11 +564,17 @@ jobs:
       - name: Python build and import
         if: needs.detect.outputs.python == 'true'
         shell: bash
+        env:
+          EXTRAS: ${{ vars.PIP_EXTRAS }}
         run: |
           set -uo pipefail
           python -m pip install --quiet --upgrade pip --retries 5
           if [ -f requirements.txt ]; then python -m pip install --quiet --retries 5 -r requirements.txt || exit 1; fi
-          python -m pip install -e . || echo "no installable package, compiling only"
+          if [ -n "${EXTRAS:-}" ]; then
+            python -m pip install -e ".[$EXTRAS]" || python -m pip install -e . || echo "no installable package, compiling only"
+          else
+            python -m pip install -e . || echo "no installable package, compiling only"
+          fi
           echo "::group::compileall"
           python -m compileall -q . || { python -m compileall .; exit 1; }
           echo "::endgroup::"
